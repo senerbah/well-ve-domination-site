@@ -1,0 +1,571 @@
+<!doctype html>
+<html class="dark" lang="en">
+<head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>Theory Laboratory - Well-VE Domination Analyzer</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
+<script id="tailwind-config">
+tailwind.config = {
+    darkMode: "class",
+    theme: {
+        extend: {
+            colors: {
+                "primary": "#8B2635",
+                "primary-container": "#6f1e29",
+                "on-primary-container": "#FFFFFF",
+                "secondary": "#287A5A",
+                "tertiary": "#C49A4A",
+                "tertiary-container": "#8a6a2e",
+                "on-tertiary-container": "#FFFFFF",
+                "error": "#B23A48",
+                "background": "#F7F6F2",
+                "on-background": "#252A31",
+                "surface": "#FFFFFF",
+                "surface-dim": "#EFEDE6",
+                "surface-bright": "#FFFFFF",
+                "surface-container-lowest": "#F1EFE9",
+                "surface-container-low": "#F5F4EF",
+                "surface-container": "#F7F6F2",
+                "surface-container-high": "#FBFAF7",
+                "surface-container-highest": "#FFFFFF",
+                "surface-variant": "#E7E4DC",
+                "on-surface": "#252A31",
+                "on-surface-variant": "#667085",
+                "outline": "#B7BEC9",
+                "outline-variant": "#D9DEE7",
+                "chrome": "#14213D",
+                "chrome-container": "#1c2c4d",
+                "on-chrome": "#F2F3F7",
+            },
+            borderRadius: { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" },
+            fontFamily: {
+                "body": ["Hanken Grotesk"],
+                "display": ["Source Serif 4", "Georgia", "serif"],
+                "code": ["JetBrains Mono"],
+            },
+        },
+    },
+}
+</script>
+<style>
+    h1, h2, h3, h4 {
+        font-family: "Source Serif 4", Georgia, "Times New Roman", serif;
+        color: #14213D;
+    }
+    .glass-panel {
+        background: rgba(255, 255, 255, 0.78);
+        backdrop-filter: blur(20px);
+        border: 1px solid rgba(20, 33, 61, 0.12);
+    }
+    .material-symbols-outlined {
+        font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    }
+    .card-hover:hover { transform: translateY(-4px); }
+    .data-table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+    .data-table th, .data-table td {
+        border-bottom: 1px solid #D9DEE7;
+        padding: 0.5rem 0.8rem;
+        text-align: left;
+        white-space: nowrap;
+    }
+    .data-table thead th { color: #667085; font-weight: 600; position: sticky; top: 0; background: #F5F4EF; }
+    .data-table tr.well-row td:nth-child(6) { color: #287A5A; font-weight: 700; }
+
+    .graph-canvas {
+        background-image: radial-gradient(circle at 2px 2px, rgba(20, 33, 61, 0.10) 1px, transparent 0);
+        background-size: 32px 32px;
+    }
+    #calc-canvas-svg { cursor: grab; touch-action: none; }
+    #calc-canvas-svg:active { cursor: grabbing; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .graph-edge {
+        stroke: #B7BEC9;
+        stroke-opacity: 0.7;
+    }
+    .graph-node {
+        fill: #14213D;
+        stroke: #F7F6F2;
+        stroke-width: 2;
+        cursor: pointer;
+        transition: filter 0.2s ease, transform 0.2s ease;
+        transform-box: fill-box;
+        transform-origin: center;
+    }
+    .graph-node:hover {
+        filter: drop-shadow(0 0 8px rgba(20, 33, 61, 0.4));
+        transform: scale(1.15);
+    }
+    .graph-node-selected {
+        fill: #8B2635;
+        stroke: #F7F6F2;
+        filter: drop-shadow(0 0 8px rgba(139, 38, 53, 0.45));
+    }
+    .calc-stat-row.active-stat {
+        background: rgba(20, 33, 61, 0.08);
+    }
+    .calc-mode-btn.active { background: #8B2635; color: #fff; }
+    .calc-mode-btn:not(.active) { color: #252A31; }
+    .calc-mode-btn:not(.active):hover { background: rgba(20, 33, 61, 0.08); }
+    .graph-node-pending {
+        stroke: #C49A4A;
+        stroke-width: 4;
+        filter: drop-shadow(0 0 8px rgba(196, 154, 74, 0.6));
+    }
+    .graph-edge-hit { cursor: pointer; }
+    #calc-canvas-svg.mode-delete .graph-node { cursor: not-allowed; }
+    #calc-canvas-svg.mode-delete .graph-edge-hit:hover { stroke: #B23A48; stroke-opacity: 1; }
+</style>
+</head>
+<body class="bg-background text-on-background font-body overflow-x-hidden">
+
+<nav class="flex justify-between items-center px-6 w-full h-16 sticky top-0 z-50 bg-chrome border-b border-black/20 shadow-md">
+  <div class="flex items-center gap-3">
+    <span class="text-xl font-bold tracking-tight text-on-chrome font-display">Well-VE Domination</span>
+  </div>
+  <div class="hidden md:flex items-center gap-8 text-sm">
+    <a class="text-on-chrome hover:text-on-chrome transition-colors" href="index.html">Calculator</a>
+    <a class="text-on-chrome hover:text-on-chrome transition-colors" href="theory.html">Theory</a>
+  </div>
+  <a href="index.html" class="bg-primary text-white px-5 py-2 rounded-full font-bold text-sm hover:opacity-90 transition-all">Live Calculator</a>
+</nav>
+
+<main class="w-full min-h-screen relative flex flex-col">
+  <div class="relative z-10 flex-1 px-6 py-8 max-w-6xl mx-auto w-full">
+
+
+<header class="mb-16">
+  <span class="text-primary text-xs font-bold uppercase tracking-[0.2em] mb-4 block">Theory Laboratory</span>
+  <h1 class="text-3xl md:text-5xl font-bold tracking-tight max-w-3xl mb-6 leading-tight">
+    Foundations of Well-VE-Domination.
+  </h1>
+  <div class="flex flex-col md:flex-row md:items-center gap-8 justify-between">
+    <p class="text-on-surface max-w-xl">
+      Structural theory drawn from Yasemin B&uuml;y&uuml;k&ccedil;olak,
+      <em>&ldquo;On Well-VE-Dominated Graphs&rdquo;</em> (arXiv:2512.12231,
+      Dec 2025, Gebze Technical University) &mdash; private-edge minimality,
+      cut-edge/cut-vertex decomposition, co-NP-completeness of recognition,
+      and a full linear-time characterization of well-ve-dominated trees.
+    </p>
+    <div class="flex items-center gap-4 shrink-0">
+      <div class="flex -space-x-3">
+        
+        <a href="yasemin-buyukcolak.html"
+           title="Dr. Yasemin Büyükçolak"
+           class="w-10 h-10 rounded-full border-2 border-outline bg-surface-container-high flex items-center justify-center text-sm font-bold text-primary hover:z-10 hover:scale-110 transition-transform">
+          D
+        </a>
+        
+        <a href="gulnaz-boruzanli-ekinci.html"
+           title="Doç. Dr. Gülnaz Boruzanlı Ekinci"
+           class="w-10 h-10 rounded-full border-2 border-outline bg-surface-container-high flex items-center justify-center text-sm font-bold text-primary hover:z-10 hover:scale-110 transition-transform">
+          D
+        </a>
+        
+        <a href="kirsti-kuenzel.html"
+           title="Doç. Dr. Kirsti Kuenzel"
+           class="w-10 h-10 rounded-full border-2 border-outline bg-surface-container-high flex items-center justify-center text-sm font-bold text-primary hover:z-10 hover:scale-110 transition-transform">
+          D
+        </a>
+        
+        <a href="hatice-sanli-agbaht.html"
+           title="Hatice Şanlı Ağbaht"
+           class="w-10 h-10 rounded-full border-2 border-outline bg-surface-container-high flex items-center justify-center text-sm font-bold text-primary hover:z-10 hover:scale-110 transition-transform">
+          H
+        </a>
+        
+        <a href="bahtinur-sener.html"
+           title="Bahtınur Şener"
+           class="w-10 h-10 rounded-full border-2 border-outline bg-surface-container-high flex items-center justify-center text-sm font-bold text-primary hover:z-10 hover:scale-110 transition-transform">
+          B
+        </a>
+        
+      </div>
+      <span class="text-xs text-on-surface">Researchers &amp; academics</span>
+    </div>
+  </div>
+</header>
+
+<!-- Bento grid -->
+<div class="grid grid-cols-1 md:grid-cols-12 gap-6 mb-16">
+
+  <!-- Core concept: definitions -->
+  <div class="md:col-span-8 glass-panel rounded-3xl p-8 relative overflow-hidden">
+    <div class="absolute top-0 right-0 w-64 h-64 bg-primary/5 rounded-full blur-[100px] -translate-y-1/2 translate-x-1/2"></div>
+    <div class="relative z-10">
+      <div class="inline-flex items-center gap-2 bg-primary/10 text-primary px-3 py-1 rounded-full text-xs mb-4">
+        <span class="w-2 h-2 rounded-full bg-primary"></span> DEFINITIONS
+      </div>
+      <h2 class="text-2xl font-bold mb-2">Ve-Domination &amp; Well-Ve-Domination</h2>
+      <p class="text-on-surface max-w-lg mb-8">
+        A vertex <code class="font-code text-on-surface">v</code> <strong>ve-dominates</strong> an edge
+        <code class="font-code text-on-surface">e</code> if some endpoint of
+        <code class="font-code text-on-surface">e</code> lies in <code class="font-code text-on-surface">N[v]</code>.
+        A set <code class="font-code text-on-surface">D</code> is a <strong>ve-dominating set</strong> if it
+        ve-dominates every edge of <code class="font-code text-on-surface">G</code>. <code class="font-code text-on-surface">G</code>
+        is <strong>well-ve-dominated</strong> if all of its minimal ve-dominating sets have equal cardinality,
+        <code class="font-code text-on-surface">&gamma;<sub>ve</sub>(G) = &Gamma;<sub>ve</sub>(G)</code>.
+      </p>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="bg-surface-container/50 p-5 rounded-2xl border border-outline-variant/5">
+          <h4 class="font-code text-sm text-primary mb-2">Domination chain</h4>
+          <p class="text-xs text-on-surface font-code">ir<sub>ve</sub> &le; &gamma;<sub>ve</sub> &le; i<sub>ve</sub> &le; &beta;<sub>ve</sub> &le; &Gamma;<sub>ve</sub> &le; IR<sub>ve</sub></p>
+        </div>
+        <div class="bg-surface-container/50 p-5 rounded-2xl border border-outline-variant/5">
+          <h4 class="font-code text-sm text-primary mb-2">Well ve-dominated</h4>
+          <p class="text-xs text-on-surface">Every minimal set has equal cardinality: &gamma;<sub>ve</sub> = &Gamma;<sub>ve</sub>.</p>
+        </div>
+        <div class="bg-surface-container/50 p-5 rounded-2xl border border-outline-variant/5">
+          <h4 class="font-code text-sm text-primary mb-2">Private edge (Prop. 1)</h4>
+          <p class="text-xs text-on-surface">S minimal &hArr; every v&isin;S has a private edge &mdash; one no other member of S dominates.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Complexity: Theorem 7 -->
+  <div class="md:col-span-4 glass-panel rounded-3xl p-8 flex flex-col justify-between">
+    <div>
+      <span class="text-on-surface text-xs uppercase tracking-widest mb-2 block">Theorem 7</span>
+      <h3 class="text-xl font-bold mb-4">Recognition is co-NP-complete</h3>
+      <p class="text-on-surface text-sm leading-relaxed">
+        Deciding whether <code class="font-code text-on-surface">G</code> is well-ve-dominated is co-NP-complete:
+        the complement &mdash; two minimal ve-dominating sets of different size &mdash; is shown NP-complete via a
+        polynomial reduction from <strong>3-SAT</strong>, using one 6-vertex literal-path per variable and one
+        clause vertex per clause.
+      </p>
+    </div>
+  </div>
+
+  <!-- Path lemma -->
+  <div class="md:col-span-4 glass-panel rounded-3xl p-8 border-l-4 border-l-primary">
+    <div class="w-12 h-12 rounded-xl bg-primary/20 flex items-center justify-center mb-6">
+      <span class="material-symbols-outlined text-primary">linear_scale</span>
+    </div>
+    <span class="text-primary text-xs uppercase tracking-widest mb-1 block">Lemma 5 &amp; 6</span>
+    <h3 class="text-xl font-bold mb-2">Well-Ve-Dominated Paths</h3>
+    <p class="text-on-surface text-sm mb-6">
+      The path <code class="font-code text-on-surface">P<sub>n</sub></code> is well-ve-dominated iff
+      <code class="font-code text-on-surface">n &isin; {1, 2, 6}</code>. Any induced
+      P<sub>4</sub>/P<sub>5</sub>/P<sub>7</sub> hanging off two leaves at distance 2 is a forbidden
+      configuration &mdash; it always yields two minimal sets of different size.
+    </p>
+    <div class="p-4 bg-surface-container-lowest rounded-xl">
+      <p class="text-xs text-on-surface">e.g. P<sub>4</sub>: minimal sets {v<sub>3</sub>} and {v<sub>1</sub>, v<sub>4</sub>}.</p>
+    </div>
+  </div>
+
+  <!-- Reduction & cut-edge decomposition -->
+  <div class="md:col-span-4 glass-panel rounded-3xl p-8 border-l-4 border-l-on-surface">
+    <div class="w-12 h-12 rounded-xl bg-on-surface/20 flex items-center justify-center mb-6">
+      <span class="material-symbols-outlined text-on-surface">call_split</span>
+    </div>
+    <span class="text-on-surface text-xs uppercase tracking-widest mb-1 block">Lemma 2 &amp; 3</span>
+    <h3 class="text-xl font-bold mb-2">Reduction &amp; Cut-Edge Decomposition</h3>
+    <p class="text-on-surface text-sm mb-6">
+      G is well-ve-dominated iff its reduction R(G) &mdash; one representative per class of vertices
+      sharing a neighborhood &mdash; is. Cutting a bridge whose endpoints sit on internally-disjoint
+      paths of length &ge; 2 splits G into two independently well-ve-dominated pieces.
+    </p>
+  </div>
+
+  <!-- Console / key results -->
+  <div class="md:col-span-12 glass-panel rounded-3xl p-1 overflow-hidden relative">
+    <div class="bg-surface-container-lowest rounded-[1.4rem] p-6">
+      <div class="flex items-center gap-2 mb-3 text-on-surface text-xs uppercase">
+        <span class="w-2 h-2 rounded-full bg-on-surface"></span> Key results
+      </div>
+      <div class="font-code text-xs text-primary/80 space-y-1">
+        <p>&gt; [THM 7] Recognizing well-ve-dominated graphs is co-NP-complete (reduction from 3-SAT).</p>
+        <p>&gt; [THM 8] For trees of order &ge; 6, the support vertices S_T of good pendant edges form a minimal ve-dominating set.</p>
+        <p>&gt; [THM 10] T is well-ve-dominated iff there is an independent I &sube; L_T &cup; S_T ve-dominating every edge exactly once.</p>
+        <p>&gt; [COR 15] Every such T has |V(T)| = 3n and gamma_ve(T) = n, with exactly n leaves.</p>
+        <p>&gt; [THM 16] Every tree R of order &ge; 2 is the W-backbone of a unique well-ve-dominated tree of order 3|V(R)|.</p>
+        <p class="text-on-surface">&gt; [COR 19] Well-ve-domination of a tree is decidable in linear time.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<!-- Follow-up paper: Well-ve-Dominated Unicyclic Graphs           -->
+<!-- ============================================================ -->
+<header class="mt-20 mb-16">
+  <span class="text-primary text-xs font-bold uppercase tracking-[0.2em] mb-4 block">Follow-up · Section 4 stress test</span>
+  <h1 class="text-3xl md:text-5xl font-bold tracking-tight max-w-3xl mb-6 leading-tight">
+    Well-ve-Dominated Unicyclic Graphs.
+  </h1>
+  <p class="text-on-surface max-w-2xl">
+    A companion paper (Büyükçolak, <em>&ldquo;Well-ve-Dominated Unicyclic Graphs&rdquo;</em>) restricts to
+    graphs with exactly one cycle: a cut-edge decomposition via good pendant edges (Lemma 3.1), full
+    characterizations of well-ve-dominated paths and cycles (Theorems 3.4, 3.6), and a reduction of the unique
+    cycle&rsquo;s attached trees to four local types (Lemma 4.5&ndash;4.9). Every claim below was independently
+    re-derived or exhaustively stress-tested against our own backtracking engine &mdash; not taken on faith.
+  </p>
+</header>
+
+<div class="grid grid-cols-1 md:grid-cols-12 gap-6 mb-16">
+
+  <div class="md:col-span-6 glass-panel rounded-3xl p-8 border-l-4 border-l-secondary">
+    <div class="w-12 h-12 rounded-xl bg-secondary/20 flex items-center justify-center mb-6">
+      <span class="material-symbols-outlined text-secondary">call_split</span>
+    </div>
+    <span class="text-secondary text-xs uppercase tracking-widest mb-1 block">Lemma 3.1 &mdash; stress-tested</span>
+    <h3 class="text-xl font-bold mb-2">Good-pendant cut-edge decomposition</h3>
+    <p class="text-on-surface text-sm mb-4">
+      If <code class="font-code text-on-surface">G</code> is well and <code class="font-code text-on-surface">uv</code>
+      is a cut edge whose <code class="font-code text-on-surface">v</code>-side has a good pendant edge adjacent
+      to <code class="font-code text-on-surface">v</code>, the <code class="font-code text-on-surface">u</code>-side
+      must be well too. We built the minimal graph that exactly triggers this hypothesis and bridged it onto
+      14 known non-well graphs &mdash; bare cycles C8&ndash;C14, the project&rsquo;s own open Dumbbell residuals
+      Bb(4,7,1)/Bb(7,7,1), and friendship graphs F2&ndash;F4.
+    </p>
+    <div class="p-4 bg-surface-container-lowest rounded-xl">
+      <p class="text-xs font-code text-on-surface">14 / 14 clean &mdash; zero counterexamples found.</p>
+    </div>
+  </div>
+
+  <div class="md:col-span-6 glass-panel rounded-3xl p-8 border-l-4 border-l-tertiary">
+    <div class="w-12 h-12 rounded-xl bg-tertiary/20 flex items-center justify-center mb-6">
+      <span class="material-symbols-outlined text-tertiary">grid_view</span>
+    </div>
+    <span class="text-tertiary text-xs uppercase tracking-widest mb-1 block">Lemma 4.5&ndash;4.9</span>
+    <h3 class="text-xl font-bold mb-2">Local attachment types at cycle vertices</h3>
+    <p class="text-on-surface text-sm mb-4">
+      Every reduced-core cycle vertex is one of four local types: <b>a</b> (bare), <b>b</b> (one leaf),
+      <b>c</b> (one good-pendant P3), <b>d</b> (both &mdash; proved forbidden). The paper proves <b>d</b> forbidden,
+      no two adjacent <b>b</b>&rsquo;s, no adjacent <b>b</b>/<b>c</b> &mdash; all necessary conditions, sufficiency
+      left open. We closed that gap empirically: exhaustive, dihedral-deduplicated sweep of
+      <code class="font-code text-on-surface">{a,b,c}^k</code>, k=3..10.
+    </p>
+    <div class="p-4 bg-surface-container-lowest rounded-xl">
+      <p class="text-xs font-code text-on-surface">479 candidates pass every necessary condition &mdash; only <b>18</b> are actually well.</p>
+    </div>
+  </div>
+
+  <div class="md:col-span-4 glass-panel rounded-3xl p-8">
+    <span class="text-primary text-xs uppercase tracking-widest mb-1 block">New finding</span>
+    <h3 class="text-lg font-bold mb-2">a + c never mixes</h3>
+    <p class="text-on-surface text-sm">
+      Of every no-<b>b</b> (pure a/c) candidate across k=3..14, only the two pure
+      extremes (bare cycle, U_k) are ever well. Every genuine a/c mixture failed &mdash;
+      hundreds of patterns checked, zero exceptions.
+    </p>
+  </div>
+
+  <div class="md:col-span-4 glass-panel rounded-3xl p-8">
+    <span class="text-primary text-xs uppercase tracking-widest mb-1 block">Resolved</span>
+    <h3 class="text-lg font-bold mb-2"><code class="font-code">abac</code> isn&rsquo;t an exception</h3>
+    <p class="text-on-surface text-sm">
+      The one k=4 pattern mixing all three types and still well turns out to have two false-twin
+      vertices (Observation 4.1) &mdash; its reduction collapses the whole cycle away into <b>P6</b>, a graph
+      already known well by Theorem 3.4. Tree theory in disguise, not a real unicyclic exception.
+    </p>
+  </div>
+
+  <div class="md:col-span-4 glass-panel rounded-3xl p-8">
+    <span class="text-primary text-xs uppercase tracking-widest mb-1 block">New theorem, hand-proved</span>
+    <h3 class="text-lg font-bold mb-2">Friendship graphs F_k</h3>
+    <p class="text-on-surface text-sm">
+      Extending the project&rsquo;s own computed Figure-8/Star3 results to a closed form: for every
+      k&ge;2, <code class="font-code text-on-surface">gamma_ve(F_k)=1</code>,
+      <code class="font-code text-on-surface">Gamma_ve(F_k)=k</code>, exactly <code class="font-code text-on-surface">1+2^k</code>
+      minimal sets &mdash; verified k=2..6.
+    </p>
+  </div>
+
+  <!-- Console / key results, paper 2 -->
+  <div class="md:col-span-12 glass-panel rounded-3xl p-1 overflow-hidden relative">
+    <div class="bg-surface-container-lowest rounded-[1.4rem] p-6">
+      <div class="flex items-center gap-2 mb-3 text-on-surface text-xs uppercase">
+        <span class="w-2 h-2 rounded-full bg-on-surface"></span> Verification log
+      </div>
+      <div class="font-code text-xs text-primary/80 space-y-1">
+        <p>&gt; [THM 3.4] P_n well iff n in &#123;1,2,3,6&#125; &mdash; confirmed, reused throughout.</p>
+        <p>&gt; [THM 3.6] C_n well iff n in &#123;3,4,5,6,7,9&#125; &mdash; confirmed against cycles/main.py's own conjecture, now a proved theorem.</p>
+        <p>&gt; [LEM 4.6] No vertex of type d &mdash; 1581 patterns containing d, every position, n=3..7: 0 exceptions.</p>
+        <p>&gt; [LEM 4.7/4.8] No adjacent b/b or b/c &mdash; 4812 violating patterns across k=3..10: 0 exceptions.</p>
+        <p>&gt; [LEM 4.9] U_k (cycle + P3 at every vertex) well for every k, even where the bare cycle isn't (k=8,10,11 tested).</p>
+        <p class="text-on-surface">&gt; Net result: zero contradictions found in either paper after 6000+ adversarial test cases.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Triangle cactus (own exhaustive family, max cycle length 3) -->
+<header class="mb-16">
+  <span class="text-primary text-xs font-bold uppercase tracking-[0.2em] mb-4 block">Own extension &middot; multi-cycle cacti</span>
+  <h1 class="text-3xl md:text-5xl font-bold tracking-tight max-w-3xl mb-6 leading-tight">
+    Triangle Cactus: max cycle length 3.
+  </h1>
+  <p class="text-on-surface max-w-2xl">
+    Neither paper covers graphs with more than one cycle. <a class="text-primary underline" href="cactus-triangle.html">cactus/triangle_cactus.py</a>
+    exhaustively enumerates every non-isomorphic cactus built purely from C3 blocks (bridge or fusion, any
+    tree topology), k=1..5, excluding the friendship graph F_k (already known never well).
+  </p>
+</header>
+
+<div class="grid grid-cols-1 md:grid-cols-5 gap-4 mb-16">
+  
+  <div class="glass-panel rounded-2xl p-5 text-center">
+    <p class="text-xs uppercase tracking-widest text-on-surface-variant mb-1">k = 1 triangles</p>
+    <p class="text-2xl font-bold font-code text-primary">1<span class="text-sm text-on-surface-variant">/1</span></p>
+    <p class="text-xs text-on-surface-variant mt-1">well / topologies</p>
+  </div>
+  
+  <div class="glass-panel rounded-2xl p-5 text-center">
+    <p class="text-xs uppercase tracking-widest text-on-surface-variant mb-1">k = 2 triangles</p>
+    <p class="text-2xl font-bold font-code text-primary">1<span class="text-sm text-on-surface-variant">/1</span></p>
+    <p class="text-xs text-on-surface-variant mt-1">well / topologies</p>
+  </div>
+  
+  <div class="glass-panel rounded-2xl p-5 text-center">
+    <p class="text-xs uppercase tracking-widest text-on-surface-variant mb-1">k = 3 triangles</p>
+    <p class="text-2xl font-bold font-code text-primary">2<span class="text-sm text-on-surface-variant">/5</span></p>
+    <p class="text-xs text-on-surface-variant mt-1">well / topologies</p>
+  </div>
+  
+  <div class="glass-panel rounded-2xl p-5 text-center">
+    <p class="text-xs uppercase tracking-widest text-on-surface-variant mb-1">k = 4 triangles</p>
+    <p class="text-2xl font-bold font-code text-primary">5<span class="text-sm text-on-surface-variant">/26</span></p>
+    <p class="text-xs text-on-surface-variant mt-1">well / topologies</p>
+  </div>
+  
+  <div class="glass-panel rounded-2xl p-5 text-center">
+    <p class="text-xs uppercase tracking-widest text-on-surface-variant mb-1">k = 5 triangles</p>
+    <p class="text-2xl font-bold font-code text-primary">12<span class="text-sm text-on-surface-variant">/128</span></p>
+    <p class="text-xs text-on-surface-variant mt-1">well / topologies</p>
+  </div>
+  
+</div>
+
+<!-- Universal P3-saturation theorem -->
+<header class="mb-16">
+  <span class="text-primary text-xs font-bold uppercase tracking-[0.2em] mb-4 block">Own extension &middot; Lemma 4.9, generalized</span>
+  <h1 class="text-3xl md:text-5xl font-bold tracking-tight max-w-3xl mb-6 leading-tight">
+    P3-saturation of any graph.
+  </h1>
+  <p class="text-on-surface max-w-2xl">
+    Lemma 4.9's own proof never actually needs the base graph to be a cycle &mdash; only that each
+    vertex gets its own fresh good-pendant path. Re-reading it that way gives a fully general theorem:
+    attach a P3 to <em>every</em> vertex of <em>any</em> graph <code class="font-code text-on-surface">G</code>,
+    and the result is always well-ve-dominated with <code class="font-code text-on-surface">gamma_ve = Gamma_ve = |V(G)|</code>
+    &mdash; whether or not <code class="font-code text-on-surface">G</code> itself is well, connected structure
+    aside, regardless of its own domination numbers. Verified on
+    <a class="text-primary underline" href="p3-saturation.html">80 structurally diverse base graphs</a>,
+    pushed up to |V(G)|=16 (saturated order 48): complete graphs, stars, wheels, bipartite graphs, the
+    Petersen graph, random trees/graphs, and &mdash; most strikingly &mdash; friendship graphs F<sub>2</sub>..F<sub>7</sub>,
+    which are proven to <strong>never</strong> be well on their own.
+  </p>
+</header>
+
+<div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-16">
+  <div class="glass-panel rounded-3xl p-8 border-l-4 border-l-secondary">
+    <span class="text-secondary text-xs uppercase tracking-widest mb-1 block">80/80</span>
+    <h3 class="text-lg font-bold mb-2">Zero exceptions, up to |V(G)|=16</h3>
+    <p class="text-on-surface text-sm">K3-K9, P2-P14, C3-C16, S3-S12, W4-W12, nine K_m,n combos, Petersen, F2-F7, random trees/graphs up to 16 vertices &mdash; every single one saturates to well, no brute-force mismatches. C16 alone has 24,114,016 minimal sets, every one size 16.</p>
+  </div>
+  <div class="glass-panel rounded-3xl p-8 border-l-4 border-l-tertiary">
+    <span class="text-tertiary text-xs uppercase tracking-widest mb-1 block">Most striking case</span>
+    <h3 class="text-lg font-bold mb-2">F<sub>k</sub> saturated</h3>
+    <p class="text-on-surface text-sm">F<sub>k</sub> alone: <code class="font-code text-on-surface">gamma=1, Gamma=k</code> &mdash; never well, by design. Saturated: <code class="font-code text-on-surface">gamma=Gamma=2k+1</code>, well every time (F7: 8,975,087 minimal sets, all size 15). The one-vertex-dominates-everything mechanism that breaks F<sub>k</sub> is completely neutralized.</p>
+  </div>
+  <div class="glass-panel rounded-3xl p-8 border-l-4 border-l-primary">
+    <span class="text-primary text-xs uppercase tracking-widest mb-1 block">Contrast &mdash; tree vs. BRIDGED cycle pendant</span>
+    <h3 class="text-lg font-bold mb-2">Bridge cycle-saturation never rescues F<sub>k</sub></h3>
+    <p class="text-on-surface text-sm">Swap the P3 for a full cycle C<sub>m</sub> bridged onto every vertex of F<sub>k</sub> and the guarantee vanishes: tested every (k,m) with k=2..6, m=3..7 (<a class="text-primary underline" href="cycle-saturation.html">full grid</a>), then every vertex <em>subset</em> for k=2..5 (<a class="text-primary underline" href="spread-cycle-index.html">5378 graphs</a>) &mdash; <strong>zero</strong> well combinations found anywhere, full or partial attachment alike. The universal theorem is tree-pendant-specific &mdash; for a bridge.</p>
+  </div>
+  <div class="glass-panel rounded-3xl p-8 border-l-4 border-l-tertiary">
+    <span class="text-tertiary text-xs uppercase tracking-widest mb-1 block">But FUSE mode flips it &mdash; 875 wells found</span>
+    <h3 class="text-lg font-bold mb-2">Fused cycle attachment often rescues F<sub>k</sub></h3>
+    <p class="text-on-surface text-sm">Same construction, but each chosen vertex is <em>merged</em> into the new C<sub>m</sub> instead of bridged to it (like <code class="font-code text-on-surface">cactus/spread_fusion.py</code>'s Independent-Set territory). Same F2 pattern, bridged: 0 well anywhere. Fused: <strong>19 well</strong> &mdash; every non-hub singleton, same-triangle pairs, hub+one-per-triangle triples, every 4-subset, and all 5. Extending to F3..F5:
+      <a class="text-primary underline" href="spread-cycle-fuse-index.html">59 &rarr; 195 &rarr; 602 well combinations</a>. Even the full-attachment extreme flips: F2+C3 on all 5 vertices is well when fused, not well when bridged &mdash; identical vertex set, opposite verdict, attachment mode is the only variable.</p>
+  </div>
+  <div class="glass-panel rounded-3xl p-8 border-l-4 border-l-primary">
+    <span class="text-primary text-xs uppercase tracking-widest mb-1 block">Why P3-saturation is graph-agnostic</span>
+    <h3 class="text-lg font-bold mb-2">Two base-graph-free facts</h3>
+    <p class="text-on-surface text-sm">Pendant edge x<sub>i</sub>y<sub>i</sub> is only ve-dominated by &#123;v<sub>i</sub>,x<sub>i</sub>,y<sub>i</sub>&#125;, and E(y<sub>i</sub>)&sube;E(x<sub>i</sub>)&sube;E(v<sub>i</sub>) always &mdash; neither depends on what v<sub>i</sub> connects to. Exactly one per triple, always, for any G.</p>
+  </div>
+  <div class="glass-panel rounded-3xl p-8 border-l-4 border-l-secondary">
+    <span class="text-secondary text-xs uppercase tracking-widest mb-1 block">Partial attachment, tree pendants &mdash; leaf vs P3</span>
+    <h3 class="text-lg font-bold mb-2">Leaf: never. P3: exactly k+1 wells, clean formula</h3>
+    <p class="text-on-surface text-sm">Same incremental-subset sweep as the cycle work, but bridging a bare <b>leaf</b> instead: <a class="text-primary underline" href="spread-leaf-index.html">2720 graphs, F2..F5, every subset size &mdash; zero well, anywhere</a>. Bridging a <b>P3</b> instead: <a class="text-primary underline" href="spread-p3-index.html">18 wells total (3,4,5,6 for F2..F5)</a>, and they fall out of one clean rule &mdash; well iff <em>either</em> every vertex gets a P3 (the universal theorem), <em>or</em> the hub is skipped and exactly k&minus;1 of the k triangles get a P3 on <strong>both</strong> their vertices (never a lone triangle vertex). That's exactly C(k,k&minus;1)=k choices plus the all-vertices case: k+1, matching 3,4,5,6 exactly.</p>
+  </div>
+</div>
+
+<!-- Publications / open problems -->
+<div class="grid grid-cols-1 md:grid-cols-2 gap-12">
+  <div>
+    <span class="text-primary text-xs uppercase tracking-[0.2em] block mb-2">Proved</span>
+    <h3 class="text-2xl font-bold mb-6">Theorems</h3>
+    <div class="space-y-3">
+      <div class="p-5 rounded-2xl glass-panel flex items-center justify-between">
+        <span class="text-sm">Proposition 1 &mdash; private-edge minimality criterion</span>
+        <span class="material-symbols-outlined text-on-surface text-lg">check_circle</span>
+      </div>
+      <div class="p-5 rounded-2xl glass-panel flex items-center justify-between">
+        <span class="text-sm">Lemma 2 &mdash; well-ve-domination is reduction-invariant</span>
+        <span class="material-symbols-outlined text-on-surface text-lg">check_circle</span>
+      </div>
+      <div class="p-5 rounded-2xl glass-panel flex items-center justify-between">
+        <span class="text-sm">Lemma 5 &mdash; P<sub>n</sub> well-ve-dominated iff n &isin; {1,2,6}</span>
+        <span class="material-symbols-outlined text-on-surface text-lg">check_circle</span>
+      </div>
+      <div class="p-5 rounded-2xl glass-panel flex items-center justify-between">
+        <span class="text-sm">Theorem 7 &mdash; co-NP-completeness of recognition</span>
+        <span class="material-symbols-outlined text-on-surface text-lg">check_circle</span>
+      </div>
+      <div class="p-5 rounded-2xl glass-panel flex items-center justify-between">
+        <span class="text-sm">Theorem 8 &mdash; S<sub>T</sub> is a minimal ve-dominating set</span>
+        <span class="material-symbols-outlined text-on-surface text-lg">check_circle</span>
+      </div>
+      <div class="p-5 rounded-2xl glass-panel flex items-center justify-between">
+        <span class="text-sm">Theorem 10 &mdash; full tree characterization via exact-cover set I</span>
+        <span class="material-symbols-outlined text-on-surface text-lg">check_circle</span>
+      </div>
+      <div class="p-5 rounded-2xl glass-panel flex items-center justify-between">
+        <span class="text-sm">Theorem 16 &mdash; every tree is a W-backbone of some T &isin; T<sub>2</sub></span>
+        <span class="material-symbols-outlined text-on-surface text-lg">check_circle</span>
+      </div>
+      <div class="p-5 rounded-2xl glass-panel flex items-center justify-between">
+        <span class="text-sm">Corollary 19 &mdash; linear-time recognition algorithm</span>
+        <span class="material-symbols-outlined text-on-surface text-lg">check_circle</span>
+      </div>
+    </div>
+  </div>
+  <div>
+    <span class="text-on-surface text-xs uppercase tracking-[0.2em] block mb-2">Open</span>
+    <h3 class="text-2xl font-bold mb-6">Future work (per the paper)</h3>
+    <div class="space-y-4">
+      <div class="p-6 rounded-2xl glass-panel border-r-4 border-r-primary">
+        <h4 class="font-bold text-primary mb-2">Beyond trees</h4>
+        <p class="text-sm text-on-surface">Whether a similar structural description exists for larger graph classes, especially subclasses of bipartite or chordal graphs, where the complexity of ve-domination is better understood.</p>
+      </div>
+      <div class="p-6 rounded-2xl glass-panel border-r-4 border-r-secondary">
+        <h4 class="font-bold text-secondary mb-2">Block graphs</h4>
+        <p class="text-sm text-on-surface">[13] gives linear-time ve-domination algorithms for block graphs, a class properly containing trees &mdash; the unit-partition characterization here is tree-only so far.</p>
+      </div>
+      <div class="p-6 rounded-2xl glass-panel border-r-4 border-r-on-surface">
+        <h4 class="font-bold text-on-surface mb-2">Interaction with other parameters</h4>
+        <p class="text-sm text-on-surface">How well-ve-domination interacts with the other links in the domination chain (ir<sub>ve</sub>, i<sub>ve</sub>, &beta;<sub>ve</sub>, IR<sub>ve</sub>) beyond the basic implication proved here.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+  </div>
+  
+  <footer class="w-full py-4 px-6 flex flex-col md:flex-row justify-between items-center bg-surface-container-lowest border-t border-outline-variant/10 text-xs shrink-0">
+    <p class="font-code text-on-surface-variant">Computational + formal research on vertex-edge domination of graph families.</p>
+  </footer>
+  
+</main>
+
+
+</body>
+</html>

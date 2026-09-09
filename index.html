@@ -1,0 +1,255 @@
+<!doctype html>
+<html class="dark" lang="en">
+<head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>Well-VE Domination Calculator</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
+<script id="tailwind-config">
+tailwind.config = {
+    darkMode: "class",
+    theme: {
+        extend: {
+            colors: {
+                "primary": "#8B2635",
+                "primary-container": "#6f1e29",
+                "on-primary-container": "#FFFFFF",
+                "secondary": "#287A5A",
+                "tertiary": "#C49A4A",
+                "tertiary-container": "#8a6a2e",
+                "on-tertiary-container": "#FFFFFF",
+                "error": "#B23A48",
+                "background": "#F7F6F2",
+                "on-background": "#252A31",
+                "surface": "#FFFFFF",
+                "surface-dim": "#EFEDE6",
+                "surface-bright": "#FFFFFF",
+                "surface-container-lowest": "#F1EFE9",
+                "surface-container-low": "#F5F4EF",
+                "surface-container": "#F7F6F2",
+                "surface-container-high": "#FBFAF7",
+                "surface-container-highest": "#FFFFFF",
+                "surface-variant": "#E7E4DC",
+                "on-surface": "#252A31",
+                "on-surface-variant": "#667085",
+                "outline": "#B7BEC9",
+                "outline-variant": "#D9DEE7",
+                "chrome": "#14213D",
+                "chrome-container": "#1c2c4d",
+                "on-chrome": "#F2F3F7",
+            },
+            borderRadius: { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" },
+            fontFamily: {
+                "body": ["Hanken Grotesk"],
+                "display": ["Source Serif 4", "Georgia", "serif"],
+                "code": ["JetBrains Mono"],
+            },
+        },
+    },
+}
+</script>
+<style>
+    h1, h2, h3, h4 {
+        font-family: "Source Serif 4", Georgia, "Times New Roman", serif;
+        color: #14213D;
+    }
+    .glass-panel {
+        background: rgba(255, 255, 255, 0.78);
+        backdrop-filter: blur(20px);
+        border: 1px solid rgba(20, 33, 61, 0.12);
+    }
+    .material-symbols-outlined {
+        font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    }
+    .card-hover:hover { transform: translateY(-4px); }
+    .data-table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+    .data-table th, .data-table td {
+        border-bottom: 1px solid #D9DEE7;
+        padding: 0.5rem 0.8rem;
+        text-align: left;
+        white-space: nowrap;
+    }
+    .data-table thead th { color: #667085; font-weight: 600; position: sticky; top: 0; background: #F5F4EF; }
+    .data-table tr.well-row td:nth-child(6) { color: #287A5A; font-weight: 700; }
+
+    .graph-canvas {
+        background-image: radial-gradient(circle at 2px 2px, rgba(20, 33, 61, 0.10) 1px, transparent 0);
+        background-size: 32px 32px;
+    }
+    #calc-canvas-svg { cursor: grab; touch-action: none; }
+    #calc-canvas-svg:active { cursor: grabbing; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .graph-edge {
+        stroke: #B7BEC9;
+        stroke-opacity: 0.7;
+    }
+    .graph-node {
+        fill: #14213D;
+        stroke: #F7F6F2;
+        stroke-width: 2;
+        cursor: pointer;
+        transition: filter 0.2s ease, transform 0.2s ease;
+        transform-box: fill-box;
+        transform-origin: center;
+    }
+    .graph-node:hover {
+        filter: drop-shadow(0 0 8px rgba(20, 33, 61, 0.4));
+        transform: scale(1.15);
+    }
+    .graph-node-selected {
+        fill: #8B2635;
+        stroke: #F7F6F2;
+        filter: drop-shadow(0 0 8px rgba(139, 38, 53, 0.45));
+    }
+    .calc-stat-row.active-stat {
+        background: rgba(20, 33, 61, 0.08);
+    }
+    .calc-mode-btn.active { background: #8B2635; color: #fff; }
+    .calc-mode-btn:not(.active) { color: #252A31; }
+    .calc-mode-btn:not(.active):hover { background: rgba(20, 33, 61, 0.08); }
+    .graph-node-pending {
+        stroke: #C49A4A;
+        stroke-width: 4;
+        filter: drop-shadow(0 0 8px rgba(196, 154, 74, 0.6));
+    }
+    .graph-edge-hit { cursor: pointer; }
+    #calc-canvas-svg.mode-delete .graph-node { cursor: not-allowed; }
+    #calc-canvas-svg.mode-delete .graph-edge-hit:hover { stroke: #B23A48; stroke-opacity: 1; }
+</style>
+</head>
+<body class="bg-background text-on-background font-body overflow-x-hidden">
+
+<nav class="flex justify-between items-center px-6 w-full h-16 sticky top-0 z-50 bg-chrome border-b border-black/20 shadow-md">
+  <div class="flex items-center gap-3">
+    <span class="text-xl font-bold tracking-tight text-on-chrome font-display">Well-VE Domination</span>
+  </div>
+  <div class="hidden md:flex items-center gap-8 text-sm">
+    <a class="text-on-chrome hover:text-on-chrome transition-colors" href="index.html">Calculator</a>
+    <a class="text-on-chrome hover:text-on-chrome transition-colors" href="theory.html">Theory</a>
+  </div>
+  <a href="index.html" class="bg-primary text-white px-5 py-2 rounded-full font-bold text-sm hover:opacity-90 transition-all">Live Calculator</a>
+</nav>
+
+<main class="w-full min-h-screen relative flex flex-col">
+  <div class="relative z-10 flex-1 relative w-full h-full">
+
+
+<div class="absolute inset-0 graph-canvas overflow-hidden">
+
+  <svg id="calc-canvas-svg" class="absolute inset-0 w-full h-full"></svg>
+  <p id="calc-placeholder" class="absolute inset-0 flex items-center justify-center text-on-surface italic text-sm px-6 text-center pointer-events-none">
+    Click anywhere on the canvas to add a vertex.
+  </p>
+
+  <!-- Top toolbar -->
+  <div class="absolute top-6 left-6 glass-panel p-3.5 rounded-xl shadow-2xl flex flex-col gap-3 w-[300px]">
+    <div class="flex items-center gap-2">
+      <button type="button" id="mode-add" class="calc-mode-btn flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-all">
+        <span class="material-symbols-outlined text-lg">add_circle</span> Add / Connect
+      </button>
+      <button type="button" id="mode-delete" class="calc-mode-btn flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-all">
+        <span class="material-symbols-outlined text-lg">ink_eraser</span> Delete
+      </button>
+    </div>
+    <button type="button" id="calc-clear" class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold text-error hover:bg-error/10 transition-all border border-error/20">
+      <span class="material-symbols-outlined text-lg">delete_sweep</span> Clear canvas
+    </button>
+
+    <div class="h-px bg-outline-variant/30"></div>
+
+    <div>
+      <p class="text-[10.5px] font-bold uppercase tracking-wide text-on-surface-variant mb-2">Quick start</p>
+      <div class="flex items-center gap-1.5">
+        <select id="preset-shape" class="flex-1 min-w-0 text-xs rounded-md border border-outline-variant/40 bg-surface-container-lowest text-on-surface py-1.5 px-2">
+          <option value="cycle">Cycle C&#8319;</option>
+          <option value="path">Path P&#8319;</option>
+          <option value="star">Star K&#8321;,&#8319;</option>
+        </select>
+        <input type="number" id="preset-n" value="6" min="1" max="20" class="w-14 text-xs text-center rounded-md border border-outline-variant/40 bg-surface-container-lowest text-on-surface py-1.5">
+        <button type="button" id="preset-generate" class="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-bold bg-primary text-white hover:opacity-90 transition-all">
+          <span class="material-symbols-outlined text-base">bolt</span>
+        </button>
+      </div>
+    </div>
+
+    <p id="mode-hint" class="text-[11px] text-on-surface-variant leading-snug"></p>
+  </div>
+
+  <!-- Floating top-right panel stack -->
+  <div class="absolute top-6 right-6 flex flex-col gap-4 w-80 max-h-[calc(100%-3rem)] overflow-y-auto no-scrollbar">
+
+    <div class="glass-panel p-5 rounded-xl shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-primary font-bold text-sm flex items-center gap-2">
+          <span class="material-symbols-outlined text-lg">analytics</span> Computation
+        </h3>
+        <span class="flex h-2 w-2 rounded-full bg-tertiary animate-pulse"></span>
+      </div>
+      <div class="space-y-0">
+        <div class="flex justify-between items-center py-2 border-b border-outline-variant/10">
+          <span class="text-xs text-on-surface">Vertices / Edges</span>
+          <span class="font-code text-sm font-bold text-on-surface" id="stat-n">0 / 0</span>
+        </div>
+        <div class="calc-stat-row active-stat flex justify-between items-center py-2 border-b border-outline-variant/10 cursor-pointer rounded px-1 -mx-1 transition-all" id="stat-gamma-row">
+          <span class="text-xs text-on-surface">&gamma;<sub>ve</sub>(G)</span>
+          <span class="font-code text-sm font-bold text-primary" id="stat-gamma">&mdash;</span>
+        </div>
+        <div class="calc-stat-row flex justify-between items-center py-2 border-b border-outline-variant/10 cursor-pointer rounded px-1 -mx-1 transition-all" id="stat-Gamma-row">
+          <span class="text-xs text-on-surface">&Gamma;<sub>ve</sub>(G)</span>
+          <span class="font-code text-sm font-bold text-tertiary-container" id="stat-Gamma">&mdash;</span>
+        </div>
+        <div class="flex justify-between items-center py-2 border-b border-outline-variant/10">
+          <span class="text-xs text-on-surface">Gap</span>
+          <span class="font-code text-sm font-bold text-on-surface" id="stat-gap">&mdash;</span>
+        </div>
+        <div class="flex justify-between items-center py-2">
+          <span class="text-xs text-on-surface"># minimal sets</span>
+          <span class="font-code text-sm font-bold text-on-surface" id="stat-count">&mdash;</span>
+        </div>
+      </div>
+      <p class="text-[11px] text-on-surface mt-3 leading-snug">
+        Click &gamma;<sub>ve</sub> or &Gamma;<sub>ve</sub> above to view that
+        representative minimal set on the canvas &mdash; useful when the
+        graph is <em>not</em> well ve-dominated and the two differ.
+      </p>
+      <div id="calc-legend" class="mt-3 pt-3 border-t border-outline-variant/10 space-y-1.5"></div>
+    </div>
+
+    <div id="calc-result" class="glass-panel p-4 rounded-xl shadow-lg border-l-4 border-primary text-sm"></div>
+    <div id="calc-engine-status" class="text-xs text-on-surface italic px-1">Loading Python engine&hellip;</div>
+  </div>
+
+  <!-- Floating bottom console -->
+  <div class="absolute bottom-6 left-6 right-6 h-36 glass-panel rounded-xl shadow-2xl flex flex-col overflow-hidden">
+    <div class="flex items-center gap-4 px-4 py-2 bg-surface-container-low/50 border-b border-outline-variant/10">
+      <span class="text-xs text-on-surface uppercase tracking-wider">Computational Console</span>
+      <div class="flex gap-2 ml-auto">
+        <span class="w-2 h-2 rounded-full bg-error/40"></span>
+        <span class="w-2 h-2 rounded-full bg-tertiary/40"></span>
+        <span class="w-2 h-2 rounded-full bg-primary/40"></span>
+      </div>
+    </div>
+    <div class="flex-1 overflow-y-auto p-3 font-code text-xs text-on-surface space-y-1" id="calc-console-log"></div>
+  </div>
+
+</div>
+
+
+  </div>
+  
+  <footer class="w-full py-4 px-6 flex flex-col md:flex-row justify-between items-center bg-surface-container-lowest border-t border-outline-variant/10 text-xs shrink-0">
+    <p class="font-code text-on-surface-variant">Computational + formal research on vertex-edge domination of graph families.</p>
+  </footer>
+  
+</main>
+
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+<script src="static/lookup.js"></script>
+
+</body>
+</html>

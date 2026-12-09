@@ -20,6 +20,7 @@
 
   const presetShape    = document.getElementById('preset-shape');
   const presetN        = document.getElementById('preset-n');
+  const presetN2       = document.getElementById('preset-n2');
   const presetGenerate = document.getElementById('preset-generate');
 
   const qsTabSingle    = document.getElementById('quickstart-tab-single');
@@ -28,10 +29,24 @@
   const qsProductPanel = document.getElementById('quickstart-product');
   const productShape1  = document.getElementById('product-shape-1');
   const productN1      = document.getElementById('product-n-1');
+  const productN1b     = document.getElementById('product-n-1b');
   const productShape2  = document.getElementById('product-shape-2');
   const productN2      = document.getElementById('product-n-2');
+  const productN2b     = document.getElementById('product-n-2b');
   const productGenerate = document.getElementById('product-generate');
   const productSizeHint = document.getElementById('product-size-hint');
+
+  // Show the second size field ("...,s") only when a shape needs two
+  // sizes (currently just 'bipartite'); shared by the single-shape
+  // selector and both product-factor selectors.
+  function wireSecondSizeToggle(selectEl, secondInputEl) {
+    const sync = () => secondInputEl.classList.toggle('hidden', selectEl.value !== 'bipartite');
+    selectEl.addEventListener('change', sync);
+    sync();
+  }
+  wireSecondSizeToggle(presetShape, presetN2);
+  wireSecondSizeToggle(productShape1, productN1b);
+  wireSecondSizeToggle(productShape2, productN2b);
 
   // Distinct hues, one per selected vertex, cycled if the set is larger.
   const PALETTE = [
@@ -102,7 +117,7 @@
   // Quick start: generate a common shape as a starting point, still
   // freely editable afterwards (not a locked template).
   // ---------------------------------------------------------------
-  function generatePreset(shape, n) {
+  function generatePreset(shape, n, n2) {
     nodes = [];
     edges = [];
     for (const k in pos) delete pos[k];
@@ -111,7 +126,23 @@
 
     const R = 150;
 
-    if (shape === 'complete') {
+    if (shape === 'bipartite') {
+      const r = Math.max(1, n), s = Math.max(1, n2 || 3);
+      const partA = [], partB = [];
+      const spacingA = 55, spacingB = 55;
+      for (let i = 0; i < r; i++) {
+        const id = nextId++;
+        nodes.push(id); partA.push(id);
+        pos[id] = [(i - (r - 1) / 2) * spacingA, -90];
+      }
+      for (let i = 0; i < s; i++) {
+        const id = nextId++;
+        nodes.push(id); partB.push(id);
+        pos[id] = [(i - (s - 1) / 2) * spacingB, 90];
+      }
+      partA.forEach((a) => partB.forEach((b) => edges.push([a, b])));
+      n = r; // for the log line below
+    } else if (shape === 'complete') {
       n = Math.max(1, n);
       for (let i = 0; i < n; i++) {
         const id = nextId++;
@@ -160,14 +191,16 @@
     const minY = Math.min(...ys) - pad, maxY = Math.max(...ys) + pad;
     setViewBox(minX, minY, Math.max(200, maxX - minX), Math.max(200, maxY - minY));
 
-    log(`Generated ${shape} (n=${n}) &mdash; edit freely from here.`);
+    const sizeDesc = shape === 'bipartite' ? `r=${n}, s=${n2}` : `n=${n}`;
+    log(`Generated ${shape} (${sizeDesc}) &mdash; edit freely from here.`);
     redraw();
     scheduleCompute();
   }
 
   presetGenerate.addEventListener('click', () => {
     const n = parseInt(presetN.value, 10) || 6;
-    generatePreset(presetShape.value, n);
+    const n2 = parseInt(presetN2.value, 10) || 3;
+    generatePreset(presetShape.value, n, n2);
   });
 
   // ---------------------------------------------------------------
@@ -178,7 +211,7 @@
   // networkx's star_graph puts the centre at index 0 and the leaves
   // at 1..count-1; every other shape is plain 0..count-1.
   // ---------------------------------------------------------------
-  function shapeLocalLayout(kind, count, R) {
+  function shapeLocalLayout(kind, count, R, partA) {
     const out = [];
     if (kind === 'star') {
       out.push([0, 0]);
@@ -191,6 +224,13 @@
       for (let i = 0; i < count; i++) {
         out.push([(i - (count - 1) / 2) * (R * 0.7), 0]);
       }
+    } else if (kind === 'bipartite') {
+      // networkx's complete_bipartite_graph: part A = indices 0..r-1,
+      // part B = indices r..count-1 (`partA` = r, passed in by the caller).
+      const r = partA, s = count - partA;
+      const spacing = R * 0.55;
+      for (let i = 0; i < r; i++) out.push([(i - (r - 1) / 2) * spacing, -R * 0.6]);
+      for (let i = 0; i < s; i++) out.push([(i - (s - 1) / 2) * spacing, R * 0.6]);
     } else {
       // 'complete' and 'cycle': a plain circle of `count` points
       for (let i = 0; i < count; i++) {
@@ -211,11 +251,12 @@
   qsTabProduct.addEventListener('click', () => setQuickstartTab('product'));
   setQuickstartTab('single');
 
-  function shapeLabel(kind, n) {
+  function shapeLabel(kind, n, nb) {
     if (kind === 'complete') return `K${n}`;
     if (kind === 'cycle') return `C${n}`;
     if (kind === 'path') return `P${n}`;
     if (kind === 'star') return `K(1,${n})`;
+    if (kind === 'bipartite') return `K(${n},${nb})`;
     return kind;
   }
 
@@ -226,14 +267,19 @@
     }
     const kind1 = productShape1.value, n1raw = parseInt(productN1.value, 10) || 1;
     const kind2 = productShape2.value, n2raw = parseInt(productN2.value, 10) || 1;
+    const n1braw = kind1 === 'bipartite' ? (parseInt(productN1b.value, 10) || 1) : null;
+    const n2braw = kind2 === 'bipartite' ? (parseInt(productN2b.value, 10) || 1) : null;
 
-    pyodide.globals.set('_prod_params_json', JSON.stringify({ kind1, n1: n1raw, kind2, n2: n2raw }));
+    pyodide.globals.set('_prod_params_json', JSON.stringify({
+      kind1, n1: n1raw, kind2, n2: n2raw, n1_b: n1braw, n2_b: n2braw,
+    }));
     let data;
     try {
       const resultJson = pyodide.runPython(
         "import json\n" +
         "_pp = json.loads(_prod_params_json)\n" +
-        "json.dumps(cartesian_product_layout_data(_pp['kind1'], _pp['n1'], _pp['kind2'], _pp['n2']))\n"
+        "json.dumps(cartesian_product_layout_data(_pp['kind1'], _pp['n1'], _pp['kind2'], _pp['n2'], " +
+        "_pp.get('n1_b'), _pp.get('n2_b')))\n"
       );
       data = JSON.parse(resultJson);
     } catch (err) {
@@ -250,8 +296,10 @@
 
     const MACRO_R = Math.max(140, 40 * n2);
     const MINI_R = Math.max(22, Math.min(55, 220 / n1));
-    const macroPos = shapeLocalLayout(kind2, n2, MACRO_R);
-    const miniPos = shapeLocalLayout(kind1, n1, MINI_R);
+    // for 'bipartite' factors, shapeLocalLayout needs part A's size (r)
+    // specifically, i.e. the raw input, not the factor's total vertex count
+    const macroPos = shapeLocalLayout(kind2, n2, MACRO_R, n2raw);
+    const miniPos = shapeLocalLayout(kind1, n1, MINI_R, n1raw);
 
     nodes = [];
     edges = [];
@@ -278,8 +326,12 @@
       Math.max(200, Math.max(...ys) - Math.min(...ys) + 2 * pad),
     );
 
-    const g1Label = shapeLabel(kind1, n1 - (kind1 === 'star' ? 1 : 0));
-    const g2Label = shapeLabel(kind2, n2 - (kind2 === 'star' ? 1 : 0));
+    const g1Label = kind1 === 'bipartite'
+      ? shapeLabel(kind1, n1raw, n1 - n1raw)
+      : shapeLabel(kind1, n1 - (kind1 === 'star' ? 1 : 0));
+    const g2Label = kind2 === 'bipartite'
+      ? shapeLabel(kind2, n2raw, n2 - n2raw)
+      : shapeLabel(kind2, n2 - (kind2 === 'star' ? 1 : 0));
     productSizeHint.textContent = `${g1Label} □ ${g2Label}: ${nodes.length} vertices, ${edges.length} edges.`;
     log(`Built Cartesian product ${g1Label} &#9633; ${g2Label} &mdash; ${nodes.length} vertices, ${edges.length} edges.`);
     redraw();

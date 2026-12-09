@@ -78,12 +78,15 @@ def build_custom_graph(nodes, edges):
     return G
 
 
-def build_named_graph(kind, n):
+def build_named_graph(kind, n, n_b=None):
     """One of the small named families offered as a Cartesian-product
     factor in the live calculator. Always returns a graph on integer
     nodes 0..n-1 (networkx's own convention for these generators,
     except 'star' which networkx labels 0..n with 0 as the centre --
-    relabelled here so the centre is n-1, keeping 0..n-1 contiguous)."""
+    relabelled here so the centre is n-1, keeping 0..n-1 contiguous).
+    `n_b` is only used for 'bipartite' (the second part size s; part
+    sizes are (n, s), networkx's own complete_bipartite_graph
+    convention of labelling part A 0..n-1 then part B n..n+s-1)."""
     if kind == 'complete':
         return nx.complete_graph(max(1, int(n)))
     if kind == 'cycle':
@@ -93,21 +96,25 @@ def build_named_graph(kind, n):
     if kind == 'star':
         t = max(1, int(n))
         return nx.star_graph(t)  # nodes 0..t; 0 is the centre, 1..t the leaves
+    if kind == 'bipartite':
+        r = max(1, int(n))
+        s = max(1, int(n_b if n_b is not None else n))
+        return nx.complete_bipartite_graph(r, s)  # part A: 0..r-1, part B: r..r+s-1
     raise ValueError(f'unknown factor kind: {kind}')
 
 
-def cartesian_product_layout_data(kind1, n1, kind2, n2):
-    """Builds G1 (kind1,n1) and G2 (kind2,n2) and their Cartesian
-    product directly (not via nx.cartesian_product, to keep full
-    control of node numbering): product vertex (g,h) gets id
+def cartesian_product_layout_data(kind1, n1, kind2, n2, n1_b=None, n2_b=None):
+    """Builds G1 (kind1,n1[,n1_b]) and G2 (kind2,n2[,n2_b]) and their
+    Cartesian product directly (not via nx.cartesian_product, to keep
+    full control of node numbering): product vertex (g,h) gets id
     g*n(G2)+h, so the caller can recover (g,h) from an id without a
     side channel, and also gets it explicitly via `factor_coords`.
     Returns plain-JSON-able data only -- no ve-domination analysis;
     the caller feeds `nodes`/`edges` into the normal custom-graph path
     for that, so results come from the exact same analyzer either way.
     """
-    G1 = build_named_graph(kind1, n1)
-    G2 = build_named_graph(kind2, n2)
+    G1 = build_named_graph(kind1, n1, n1_b)
+    G2 = build_named_graph(kind2, n2, n2_b)
     n2_actual = G2.number_of_nodes()
 
     def pid(g, h):

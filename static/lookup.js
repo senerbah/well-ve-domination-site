@@ -22,6 +22,17 @@
   const presetN        = document.getElementById('preset-n');
   const presetGenerate = document.getElementById('preset-generate');
 
+  const qsTabSingle    = document.getElementById('quickstart-tab-single');
+  const qsTabProduct   = document.getElementById('quickstart-tab-product');
+  const qsSinglePanel  = document.getElementById('quickstart-single');
+  const qsProductPanel = document.getElementById('quickstart-product');
+  const productShape1  = document.getElementById('product-shape-1');
+  const productN1      = document.getElementById('product-n-1');
+  const productShape2  = document.getElementById('product-shape-2');
+  const productN2      = document.getElementById('product-n-2');
+  const productGenerate = document.getElementById('product-generate');
+  const productSizeHint = document.getElementById('product-size-hint');
+
   // Distinct hues, one per selected vertex, cycled if the set is larger.
   const PALETTE = [
     '#8B2635', '#287A5A', '#C49A4A', '#4A6FA5', '#A5507A',
@@ -100,7 +111,18 @@
 
     const R = 150;
 
-    if (shape === 'cycle') {
+    if (shape === 'complete') {
+      n = Math.max(1, n);
+      for (let i = 0; i < n; i++) {
+        const id = nextId++;
+        nodes.push(id);
+        const a = (2 * Math.PI * i) / n - Math.PI / 2;
+        pos[id] = [R * Math.cos(a), R * Math.sin(a)];
+      }
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) edges.push([i, j]);
+      }
+    } else if (shape === 'cycle') {
       n = Math.max(3, n);
       for (let i = 0; i < n; i++) {
         const id = nextId++;
@@ -147,6 +169,124 @@
     const n = parseInt(presetN.value, 10) || 6;
     generatePreset(presetShape.value, n);
   });
+
+  // ---------------------------------------------------------------
+  // Quick start: Cartesian product G x H. Pure local-layout helper
+  // (no global state) -- `count` is the factor's ACTUAL vertex count
+  // as built in Python (calc_builders.build_named_graph), so index 0
+  // must mean the same vertex here as it does there: for 'star',
+  // networkx's star_graph puts the centre at index 0 and the leaves
+  // at 1..count-1; every other shape is plain 0..count-1.
+  // ---------------------------------------------------------------
+  function shapeLocalLayout(kind, count, R) {
+    const out = [];
+    if (kind === 'star') {
+      out.push([0, 0]);
+      const leaves = Math.max(0, count - 1);
+      for (let i = 0; i < leaves; i++) {
+        const a = (2 * Math.PI * i) / Math.max(1, leaves);
+        out.push([R * Math.cos(a), R * Math.sin(a)]);
+      }
+    } else if (kind === 'path') {
+      for (let i = 0; i < count; i++) {
+        out.push([(i - (count - 1) / 2) * (R * 0.7), 0]);
+      }
+    } else {
+      // 'complete' and 'cycle': a plain circle of `count` points
+      for (let i = 0; i < count; i++) {
+        const a = (2 * Math.PI * i) / count - Math.PI / 2;
+        out.push([R * Math.cos(a), R * Math.sin(a)]);
+      }
+    }
+    return out;
+  }
+
+  function setQuickstartTab(which) {
+    qsTabSingle.classList.toggle('active', which === 'single');
+    qsTabProduct.classList.toggle('active', which === 'product');
+    qsSinglePanel.classList.toggle('hidden', which !== 'single');
+    qsProductPanel.classList.toggle('hidden', which !== 'product');
+  }
+  qsTabSingle.addEventListener('click', () => setQuickstartTab('single'));
+  qsTabProduct.addEventListener('click', () => setQuickstartTab('product'));
+  setQuickstartTab('single');
+
+  function shapeLabel(kind, n) {
+    if (kind === 'complete') return `K${n}`;
+    if (kind === 'cycle') return `C${n}`;
+    if (kind === 'path') return `P${n}`;
+    if (kind === 'star') return `K(1,${n})`;
+    return kind;
+  }
+
+  async function buildCartesianProduct() {
+    if (!engineReady) {
+      productSizeHint.textContent = 'Python engine still loading…';
+      return;
+    }
+    const kind1 = productShape1.value, n1raw = parseInt(productN1.value, 10) || 1;
+    const kind2 = productShape2.value, n2raw = parseInt(productN2.value, 10) || 1;
+
+    pyodide.globals.set('_prod_params_json', JSON.stringify({ kind1, n1: n1raw, kind2, n2: n2raw }));
+    let data;
+    try {
+      const resultJson = pyodide.runPython(
+        "import json\n" +
+        "_pp = json.loads(_prod_params_json)\n" +
+        "json.dumps(cartesian_product_layout_data(_pp['kind1'], _pp['n1'], _pp['kind2'], _pp['n2']))\n"
+      );
+      data = JSON.parse(resultJson);
+    } catch (err) {
+      log(`<span style="color:#B23A48">Product build failed: ${err}</span>`);
+      productSizeHint.textContent = 'Build failed: ' + err;
+      return;
+    }
+
+    const { n1, n2, factor_coords: coords } = data;
+    if (n1 * n2 > 160) {
+      productSizeHint.textContent = `${n1}×${n2} = ${n1 * n2} vertices is too large for the live solver here — try smaller factors.`;
+      return;
+    }
+
+    const MACRO_R = Math.max(140, 40 * n2);
+    const MINI_R = Math.max(22, Math.min(55, 220 / n1));
+    const macroPos = shapeLocalLayout(kind2, n2, MACRO_R);
+    const miniPos = shapeLocalLayout(kind1, n1, MINI_R);
+
+    nodes = [];
+    edges = [];
+    for (const k in pos) delete pos[k];
+    nextId = 0;
+    pendingEdgeFrom = null;
+
+    const idMap = new Map(); // python product-id -> fresh local id
+    data.nodes.forEach((pyId, i) => {
+      const id = nextId++;
+      idMap.set(pyId, id);
+      nodes.push(id);
+      const [g, h] = coords[i];
+      pos[id] = [macroPos[h][0] + miniPos[g][0], macroPos[h][1] + miniPos[g][1]];
+    });
+    data.edges.forEach(([u, v]) => edges.push([idMap.get(u), idMap.get(v)]));
+
+    const xs = nodes.map((id) => pos[id][0]);
+    const ys = nodes.map((id) => pos[id][1]);
+    const pad = 70;
+    setViewBox(
+      Math.min(...xs) - pad, Math.min(...ys) - pad,
+      Math.max(200, Math.max(...xs) - Math.min(...xs) + 2 * pad),
+      Math.max(200, Math.max(...ys) - Math.min(...ys) + 2 * pad),
+    );
+
+    const g1Label = shapeLabel(kind1, n1 - (kind1 === 'star' ? 1 : 0));
+    const g2Label = shapeLabel(kind2, n2 - (kind2 === 'star' ? 1 : 0));
+    productSizeHint.textContent = `${g1Label} □ ${g2Label}: ${nodes.length} vertices, ${edges.length} edges.`;
+    log(`Built Cartesian product ${g1Label} &#9633; ${g2Label} &mdash; ${nodes.length} vertices, ${edges.length} edges.`);
+    redraw();
+    scheduleCompute();
+  }
+
+  productGenerate.addEventListener('click', buildCartesianProduct);
 
   // ---------------------------------------------------------------
   // Zoom / pan
